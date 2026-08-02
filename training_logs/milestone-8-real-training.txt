@@ -1,0 +1,34 @@
+corpus length: 1115394 characters, vocab size: 65
+training on 150000 characters, 2343 examples of length 64
+model: d_model=64, num_heads=4, d_ff=256, num_layers=2
+training: batch_size=32, epochs=25, learning_rate=0.003
+random guess baseline loss: 4.1744
+
+epoch 0 loss 3.3450
+epoch 1 loss 3.1095
+epoch 2 loss 2.4181
+epoch 3 loss 2.2086
+epoch 4 loss 2.0774
+epoch 5 loss 1.9608
+epoch 6 loss 1.8712
+epoch 7 loss 1.8071
+epoch 8 loss 1.7541
+epoch 9 loss 1.7147
+epoch 10 loss 1.6811
+epoch 11 loss 1.6541
+epoch 12 loss 1.6274
+epoch 13 loss 1.6080
+epoch 14 loss 1.5857
+epoch 15 loss 1.5758
+epoch 16 loss 1.5528
+epoch 17 loss 1.5394
+epoch 18 loss 1.5253
+epoch 19 loss 1.5119
+epoch 20 loss 1.4963
+epoch 21 loss 1.4913
+epoch 22 loss 1.4785
+epoch 23 loss 1.4692
+epoch 24 loss 1.4606
+
+saved trained weights to /home/claude/python-transformer-from-scratch/scripts/../data/trained_weights.npz
+saved loss curve to /home/claude/python-transformer-from-scratch/scripts/../training_logs/loss_curve.png

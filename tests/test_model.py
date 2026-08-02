@@ -59,3 +59,21 @@ def test_all_gradients_present_and_shape_matched_after_backward():
     for param, grad in model.parameters():
         assert grad is not None
         assert grad.shape == param.shape
+
+
+def test_save_and_load_weights_round_trip(tmp_path):
+    model = _make_model(seed=5, num_layers=1)
+    ids = np.array([[1, 2, 3]])
+    original_logits = model.forward(ids)
+
+    weights_path = tmp_path / "weights.npz"
+    model.save_weights(weights_path)
+
+    # A freshly constructed model with a different seed starts from
+    # different weights, so it must produce different output before
+    # loading and matching output after.
+    reloaded = _make_model(seed=99, num_layers=1)
+    assert not np.allclose(reloaded.forward(ids), original_logits)
+
+    reloaded.load_weights(weights_path)
+    assert np.allclose(reloaded.forward(ids), original_logits)
