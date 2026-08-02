@@ -18,7 +18,7 @@ tested and every backward pass numerically gradient-checked.
 
 ## Project status
 
-In progress. Milestone 6 of 8 complete: stacked model and training.
+In progress. Milestone 7 of 8 complete: text generation.
 
 ## Project structure
 
@@ -43,7 +43,7 @@ python-transformer-from-scratch/
 │       ├── model.py              Stacked blocks, output projection to vocab logits
 │       ├── optimizer.py          Adam
 │       ├── trainer.py            Softmax cross-entropy loss and the mini-batch training loop
-│       └── generate.py           (planned)
+│       └── generate.py           Greedy decoding, temperature sampling, top-k sampling
 ├── tests/
 │   ├── test_tokenizer.py
 │   ├── test_embeddings.py
@@ -57,6 +57,7 @@ python-transformer-from-scratch/
 │   ├── test_model.py
 │   ├── test_gradient_checking.py     Full model plus loss pipeline, gradient-checked end to end
 │   ├── test_model_end_to_end.py      Small synthetic task the model must learn to solve
+│   ├── test_generate.py
 │   ├── gradient_check_utils.py   Shared finite-difference gradient check helper
 │   └── (more test files added per milestone)
 ├── data/                         Text corpus, added at the training milestone
@@ -273,6 +274,30 @@ size shrunk, and parameters with small or noisy gradients get it grown,
 which is why Adam tends to train faster than plain gradient descent with
 a fixed learning rate.
 
+**Text generation.** Generating text is autoregressive: feed the model
+the sequence so far, look only at the logits for the last position, turn
+those into a next token, append it, and repeat. Three ways to turn
+logits into a token are implemented:
+
+```
+greedy:      argmax(logits)
+temperature: sample from softmax(logits / T)
+top-k:       zero out every logit except the k largest, then sample
+             from softmax of what remains
+```
+
+Greedy decoding is deterministic and always picks the single most likely
+token, which tends to produce repetitive text. Temperature controls how
+sharply the distribution concentrates on the most likely tokens: `T < 1`
+sharpens it toward greedy, `T > 1` flattens it toward uniform random
+sampling. Top-k sits between the two: it keeps some randomness while
+refusing to ever sample a token outside the k most plausible ones,
+which avoids the low-probability, often incoherent tokens that plain
+temperature sampling can still occasionally pick. Since the model has no
+positional encoding beyond `max_seq_len`, generation only ever feeds
+back the most recent `max_seq_len` tokens as context, sliding the window
+forward as the sequence grows longer than that.
+
 ## Development history
 
 **Milestone 1: tokenizer and embeddings** (`feature/tokenizer-and-embeddings`)
@@ -376,6 +401,25 @@ project's XOR test) for 300 epochs. Loss fell from 1.75 to 0.0006, and
 the trained model's next-token predictions matched the target sequence
 with 100% accuracy. Real run output saved to
 `training_logs/milestone-6-synthetic-overfit.txt`.
+
+**Milestone 7: text generation** (`feature/text-generation`)
+
+Built `greedy_decode`, `temperature_sample`, and `top_k_sample`, each
+operating on a batch of logits for one position, and `generate`, the
+autoregressive loop that repeatedly calls the model, samples a next
+token with whichever strategy was chosen, and appends it, sliding the
+context window to the most recent `max_seq_len` tokens once the
+generated sequence grows past it. Tested each sampling strategy in
+isolation (greedy is deterministic and matches a plain argmax; low
+temperature concentrates samples on the top logit; top-k never samples
+outside the k highest logits, checked over many draws) as well as the
+full generation loop (correct output shape, determinism under greedy
+decoding, no error when the sequence outgrows `max_seq_len`, and both
+error cases: an unknown strategy and `top_k` without a `k`). The
+strongest test reuses milestone 6's trained model on the repeating
+four-symbol cycle and checks that greedy generation actually continues
+the learned pattern correctly, not just that it produces
+correctly-shaped output.
 
 ## Why from scratch
 
