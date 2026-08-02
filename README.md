@@ -18,7 +18,7 @@ tested and every backward pass numerically gradient-checked.
 
 ## Project status
 
-In progress. Milestone 3 of 8 complete: multi-head attention.
+In progress. Milestone 4 of 8 complete: layer normalization and feed-forward network.
 
 ## Project structure
 
@@ -37,8 +37,8 @@ python-transformer-from-scratch/
 │       ├── attention.py          Scaled dot-product attention (forward, backward, causal mask)
 │       ├── linear.py             Shared dense layer (forward, backward); not in the original file list, added because multi-head attention's four projections need it and feed-forward will too
 │       ├── multi_head_attention.py   Multi-head attention (forward, backward, causal mask)
-│       ├── layer_norm.py         (planned)
-│       ├── feed_forward.py       (planned)
+│       ├── layer_norm.py         Layer normalization (forward, backward)
+│       ├── feed_forward.py       Position-wise feed-forward network (forward, backward)
 │       ├── transformer_block.py  (planned)
 │       ├── model.py              (planned)
 │       ├── optimizer.py          (planned)
@@ -50,6 +50,8 @@ python-transformer-from-scratch/
 │   ├── test_attention.py
 │   ├── test_linear.py
 │   ├── test_multi_head_attention.py
+│   ├── test_layer_norm.py
+│   ├── test_feed_forward.py
 │   ├── gradient_check_utils.py   Shared finite-difference gradient check helper
 │   └── (more test files added per milestone)
 ├── data/                         Text corpus, added at the training milestone
@@ -152,6 +154,46 @@ paths back through `W_Q`, `W_K`, and `W_V`, by the multivariate chain
 rule. Every projection's weight gradient, and the gradient with respect
 to the block's input, is checked numerically.
 
+**Layer normalization.** For each position independently, over the
+`d_model` features:
+
+```
+x_hat = (x - mean(x)) / sqrt(var(x) + eps)
+y = gamma * x_hat + beta
+```
+
+`mean` and `var` are computed per position, over the feature dimension
+only, not across the batch or across other sequence positions, which is
+what distinguishes it from batch normalization. `gamma` and `beta` are
+learned per feature and let the network undo the normalization if that
+turns out to help. The backward pass has to account for `mean` and `var`
+themselves depending on every element of `x`, which is why `dx` is not
+simply `d_output * gamma / std`; the closed form used here (derived from
+the same chain rule as batch norm's backward, with the reduction axis
+moved from the batch to the feature dimension) is:
+
+```
+dx = (1/n) * std_inv * (n * dxhat - sum(dxhat) - x_hat * sum(dxhat * x_hat))
+```
+
+where `dxhat = d_output * gamma` and the sums are per position, over the
+feature axis.
+
+**Position-wise feed-forward network.**
+
+```
+FFN(x) = ReLU(x W1 + b1) W2 + b2
+```
+
+Two linear layers with a ReLU in between, applied identically and
+independently at every sequence position (no mixing across positions;
+that is attention's job). The inner dimension `d_ff` is conventionally
+larger than `d_model` (4x in the original paper), giving the network more
+capacity to transform each position's representation before projecting
+back down. ReLU's backward pass is a boolean mask: the gradient passes
+through unchanged where the pre-activation was positive, and is zeroed
+where it was not.
+
 ## Development history
 
 **Milestone 1: tokenizer and embeddings** (`feature/tokenizer-and-embeddings`)
@@ -194,6 +236,20 @@ finite differences. Also tested that `d_model` not divisible by
 `num_heads` raises an error, and that causal masking holds through the
 full multi-head path by perturbing the last position's input and
 confirming every earlier position's output is unaffected.
+
+**Milestone 4: layer normalization and feed-forward network** (`feature/layer-norm-and-feedforward`)
+
+Built `LayerNorm` (forward, backward, gradient-checked on the input,
+`gamma`, and `beta`) and `FeedForward` (two `Linear` layers with a ReLU
+in between, gradient-checked on the input and on both layers' weights).
+Verified functionally, not just via gradient checking, that layer norm's
+intermediate `x_hat` actually has zero mean and unit variance per row
+before the learned scale and shift are applied, and that the
+feed-forward network processes each sequence position independently (
+perturbing one position's input leaves every other position's output
+unchanged). Both modules are now available for the next milestone, which
+wires multi-head attention, layer norm, and the feed-forward network
+together into a full transformer block with residual connections.
 
 ## Why from scratch
 
