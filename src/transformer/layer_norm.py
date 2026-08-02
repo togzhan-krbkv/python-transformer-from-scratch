@@ -74,3 +74,7 @@ class LayerNorm:
             - x_hat * np.sum(d_x_hat * x_hat, axis=-1, keepdims=True)
         )
         return dx
+
+    def parameters(self):
+        """List of (param, grad) pairs for the optimizer to update."""
+        return [(self.gamma, self.d_gamma), (self.beta, self.d_beta)]

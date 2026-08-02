@@ -18,7 +18,7 @@ tested and every backward pass numerically gradient-checked.
 
 ## Project status
 
-In progress. Milestone 5 of 8 complete: the full transformer block.
+In progress. Milestone 6 of 8 complete: stacked model and training.
 
 ## Project structure
 
@@ -40,9 +40,9 @@ python-transformer-from-scratch/
 │       ├── layer_norm.py         Layer normalization (forward, backward)
 │       ├── feed_forward.py       Position-wise feed-forward network (forward, backward)
 │       ├── transformer_block.py  Full decoder block: attention, residuals, layer norm, FFN
-│       ├── model.py              (planned)
-│       ├── optimizer.py          (planned)
-│       ├── trainer.py            (planned)
+│       ├── model.py              Stacked blocks, output projection to vocab logits
+│       ├── optimizer.py          Adam
+│       ├── trainer.py            Softmax cross-entropy loss and the mini-batch training loop
 │       └── generate.py           (planned)
 ├── tests/
 │   ├── test_tokenizer.py
@@ -53,11 +53,16 @@ python-transformer-from-scratch/
 │   ├── test_layer_norm.py
 │   ├── test_feed_forward.py
 │   ├── test_transformer_block.py
+│   ├── test_optimizer.py
+│   ├── test_model.py
+│   ├── test_gradient_checking.py     Full model plus loss pipeline, gradient-checked end to end
+│   ├── test_model_end_to_end.py      Small synthetic task the model must learn to solve
 │   ├── gradient_check_utils.py   Shared finite-difference gradient check helper
 │   └── (more test files added per milestone)
 ├── data/                         Text corpus, added at the training milestone
 ├── scripts/                      train.py and generate.py, added later
 └── training_logs/                Saved output from real training runs
+    └── milestone-6-synthetic-overfit.txt
 ```
 
 ## How to run the tests
@@ -214,6 +219,60 @@ CNNs. Backward through the block therefore has to sum two paths at each
 residual: the path straight through the identity, and the path back
 through the sublayer.
 
+**Stacked model.** `num_layers` transformer blocks are chained in
+sequence on top of token embeddings plus positional encoding, and a
+final `Linear` projects back from `d_model` to `vocab_size`, producing
+logits at every position:
+
+```
+x = TokenEmbedding(ids) + PositionalEncoding[:seq_len]
+for block in blocks: x = block(x, causal_mask)
+logits = OutputProjection(x)
+```
+
+Every parameter-holding component, the token embedding table, every
+projection inside every block, both layer norms per block, and the
+output projection, exposes a `parameters()` method returning
+`(param, grad)` pairs; `Model.parameters()` walks the whole structure
+and flattens them into one list for the optimizer, so adding or removing
+a block does not require touching the optimizer at all.
+
+**Softmax cross-entropy loss.** The training loss combines softmax and
+cross-entropy into one step rather than composing them as two separate
+backward passes:
+
+```
+loss = -mean(log(softmax(logits)[correct class]))
+d_logits = (softmax(logits) - one_hot(targets)) / n
+```
+
+This combined gradient is a standard simplification: differentiating
+cross-entropy loss with respect to the softmax probabilities and then
+the softmax Jacobian with respect to the logits, multiplying the two
+Jacobians together, collapses to `probs - one_hot(targets)`. Deriving
+and coding that cancellation by hand, rather than trusting it, is
+exactly the kind of step gradient checking exists to catch a mistake in.
+
+**Adam optimizer.** Adam keeps running estimates of each parameter
+gradient's first moment (`m`, an exponential moving average of the
+gradient itself) and second moment (`v`, an exponential moving average
+of the squared gradient), bias-corrects both to counteract their
+zero initialization, and scales the learning rate per parameter by the
+inverse square root of `v`:
+
+```
+m = beta1 * m + (1 - beta1) * grad
+v = beta2 * v + (1 - beta2) * grad^2
+m_hat = m / (1 - beta1^t)
+v_hat = v / (1 - beta2^t)
+param -= lr * m_hat / (sqrt(v_hat) + eps)
+```
+
+Parameters with consistently large gradients get their effective step
+size shrunk, and parameters with small or noisy gradients get it grown,
+which is why Adam tends to train faster than plain gradient descent with
+a fixed learning rate.
+
 ## Development history
 
 **Milestone 1: tokenizer and embeddings** (`feature/tokenizer-and-embeddings`)
@@ -286,6 +345,37 @@ several layers deep on both residual branches: the attention output
 projection, both feed-forward weight matrices, and both layer norms'
 `gamma`. Also kept the causal-masking functional test from milestone 3
 at the block level, confirming masking still holds after composition.
+
+**Milestone 6: stacked model and training** (`feature/stacked-model-and-training`)
+
+Stacked `num_layers` transformer blocks behind token embeddings and
+positional encoding into `Model`, added the output projection to
+vocabulary logits, and gave every parameter-holding component a
+`parameters()` method so `Model.parameters()` can flatten the whole
+structure into one list without the optimizer needing to know the
+architecture. Added the combined softmax cross-entropy loss (forward and
+the simplified `probs - one_hot(targets)` backward), `Adam`, and
+`Trainer`, a mini-batch training loop with reshuffling between epochs.
+Also went back and gave `TokenEmbedding` a backward pass, a scatter-add
+rather than a plain assignment so that a token id repeated within a
+batch accumulates its gradient instead of losing all but the last
+occurrence; this was not needed for milestone 1, since nothing had
+consumed the embedding gradient yet.
+
+Gradient-checked the wiring one level deeper than any previous
+milestone: not a single block, but `Model.forward` composed with the
+loss and `Model.backward`, reaching into the token embedding table, a
+projection inside the first block's attention, a feed-forward weight, a
+layer norm's `gamma`, and the output projection, all through the same
+end-to-end path a real training step takes.
+
+Verified real end-to-end behavior, not just unit tests: trained the
+stacked model on a small synthetic task (predicting the next token in a
+repeating four-symbol cycle, this milestone's equivalent of the Java
+project's XOR test) for 300 epochs. Loss fell from 1.75 to 0.0006, and
+the trained model's next-token predictions matched the target sequence
+with 100% accuracy. Real run output saved to
+`training_logs/milestone-6-synthetic-overfit.txt`.
 
 ## Why from scratch
 

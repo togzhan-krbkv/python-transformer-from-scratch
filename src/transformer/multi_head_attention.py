@@ -92,3 +92,12 @@ class MultiHeadAttention:
         dx_v = self.w_v.backward(self._merge_heads(dv))
 
         return dx_q + dx_k + dx_v
+
+    def parameters(self):
+        """List of (param, grad) pairs across all four projections."""
+        return (
+            self.w_q.parameters()
+            + self.w_k.parameters()
+            + self.w_v.parameters()
+            + self.w_o.parameters()
+        )

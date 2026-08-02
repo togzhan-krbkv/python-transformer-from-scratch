@@ -75,3 +75,12 @@ class TransformerBlock:
         dx = d_residual1 + d_x_from_attn
 
         return dx
+
+    def parameters(self):
+        """List of (param, grad) pairs across both sublayers and both norms."""
+        return (
+            self.attention.parameters()
+            + self.norm1.parameters()
+            + self.feed_forward.parameters()
+            + self.norm2.parameters()
+        )
