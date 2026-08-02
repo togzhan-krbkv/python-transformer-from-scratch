@@ -1,6 +1,7 @@
 import numpy as np
 
 from transformer.embeddings import TokenEmbedding, sinusoidal_positional_encoding
+from gradient_check_utils import numerical_gradient, relative_error
 
 
 def test_embedding_output_shape():
@@ -38,3 +39,37 @@ def test_positional_encoding_distinct_across_positions():
     encoding = sinusoidal_positional_encoding(seq_len=10, d_model=16)
     for i in range(1, 10):
         assert not np.allclose(encoding[i], encoding[0])
+
+
+def test_embedding_backward_accumulates_repeated_ids():
+    """A repeated token id should sum its gradient, not overwrite it.
+
+    This is what distinguishes a scatter-add backward from a plain
+    assignment: without accumulation, only the last occurrence's
+    gradient would survive.
+    """
+    embedding = TokenEmbedding(vocab_size=5, d_model=3, seed=0)
+    ids = np.array([[0, 0]])
+    embedding.forward(ids)
+    d_output = np.array([[[1.0, 1.0, 1.0], [2.0, 2.0, 2.0]]])
+    embedding.backward(d_output)
+    assert np.allclose(embedding.d_weight[0], [3.0, 3.0, 3.0])
+    assert np.allclose(embedding.d_weight[1:], 0.0)
+
+
+def test_embedding_gradient_check():
+    embedding = TokenEmbedding(vocab_size=5, d_model=3, seed=1)
+    ids = np.array([[0, 1, 0]])
+    d_output = np.random.default_rng(2).normal(size=(1, 3, 3))
+
+    embedding.forward(ids)
+    embedding.backward(d_output)
+    analytic = embedding.d_weight.copy()
+
+    def loss_fn(weight):
+        embedding.weight = weight
+        return np.sum(embedding.forward(ids) * d_output)
+
+    numerical = numerical_gradient(loss_fn, embedding.weight.copy())
+    error = relative_error(analytic, numerical)
+    assert np.max(error) < 1e-5

@@ -11,6 +11,8 @@ class TokenEmbedding:
         # Small std keeps early dot products, and therefore early softmax
         # inputs downstream, from saturating before training starts.
         self.weight = rng.normal(0.0, 0.02, size=(vocab_size, d_model))
+        self.d_weight = None
+        self.cache = None
 
     def forward(self, ids):
         """Look up embeddings for a batch of token id sequences.
@@ -21,7 +23,29 @@ class TokenEmbedding:
         Returns:
             Array of shape (batch, seq_len, d_model).
         """
+        self.cache = ids
         return self.weight[ids]
+
+    def backward(self, d_output):
+        """Backward pass. Sets self.d_weight as a side effect.
+
+        Lookup is a row selection, so its backward pass is a scatter-add:
+        each row's incoming gradient is accumulated into the matching
+        vocabulary row. A plain assignment would be wrong whenever the
+        same token id appears more than once in the batch, since later
+        writes would overwrite earlier ones instead of accumulating.
+
+        Args:
+            d_output: gradient of the loss w.r.t. the forward output,
+                shape (batch, seq_len, d_model)
+        """
+        ids = self.cache
+        self.d_weight = np.zeros_like(self.weight)
+        np.add.at(self.d_weight, ids, d_output)
+
+    def parameters(self):
+        """List of (param, grad) pairs for the optimizer to update."""
+        return [(self.weight, self.d_weight)]
 
 
 def sinusoidal_positional_encoding(seq_len, d_model):

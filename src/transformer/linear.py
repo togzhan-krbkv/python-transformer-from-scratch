@@ -49,3 +49,7 @@ class Linear:
         self.d_bias = np.sum(flat_d_output, axis=0)
         dx = np.matmul(d_output, self.weight.T)
         return dx
+
+    def parameters(self):
+        """List of (param, grad) pairs for the optimizer to update."""
+        return [(self.weight, self.d_weight), (self.bias, self.d_bias)]

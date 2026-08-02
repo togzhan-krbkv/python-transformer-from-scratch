@@ -56,3 +56,7 @@ class FeedForward:
         d_hidden = d_activated * self.relu_mask
         dx = self.linear1.backward(d_hidden)
         return dx
+
+    def parameters(self):
+        """List of (param, grad) pairs across both linear layers."""
+        return self.linear1.parameters() + self.linear2.parameters()
