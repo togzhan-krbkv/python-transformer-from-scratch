@@ -12,13 +12,17 @@ gradient-checked, trained on MNIST: the same philosophy, understanding a
 modern architecture well enough to implement and verify it by hand rather
 than call a library, applied to a harder architecture.
 
-The end result will be a small but real language model, trained on an
-actual text corpus, that generates text, with every component individually
-tested and every backward pass numerically gradient-checked.
+The end result is a small but real language model, trained on an actual
+text corpus (a Shakespeare excerpt), that generates text, with every
+component individually tested and every backward pass numerically
+gradient-checked.
 
 ## Project status
 
-In progress. Milestone 7 of 8 complete: text generation.
+Complete. All 8 milestones finished: tokenizer and embeddings, attention,
+multi-head attention, layer norm and feed-forward, the full transformer
+block, a stacked trainable model, text generation, and training on a
+real corpus with real results below.
 
 ## Project structure
 
@@ -60,10 +64,16 @@ python-transformer-from-scratch/
 │   ├── test_generate.py
 │   ├── gradient_check_utils.py   Shared finite-difference gradient check helper
 │   └── (more test files added per milestone)
-├── data/                         Text corpus, added at the training milestone
-├── scripts/                      train.py and generate.py, added later
-└── training_logs/                Saved output from real training runs
-    └── milestone-6-synthetic-overfit.txt
+├── data/
+│   ├── input.txt                 Tiny Shakespeare corpus (public domain), 1.1M characters
+│   └── trained_weights.npz       Weights saved by scripts/train.py
+├── scripts/
+│   ├── train.py                  Trains on data/input.txt, saves weights and a loss curve
+│   └── generate.py               Loads the trained weights, samples with all three strategies
+└── training_logs/
+    ├── milestone-6-synthetic-overfit.txt
+    ├── milestone-8-real-training.txt
+    └── loss_curve.png
 ```
 
 ## How to run the tests
@@ -77,6 +87,27 @@ pytest tests/ -v
 
 `pytest.ini` points pytest at `src/` so the tests can import the
 `transformer` package directly without an install step.
+
+## How to train and generate text
+
+From the repository root, with dependencies installed:
+
+```
+python scripts/train.py
+python scripts/generate.py
+```
+
+`train.py` trains on `data/input.txt`, prints per-epoch loss, and saves
+the trained weights to `data/trained_weights.npz` and a loss curve to
+`training_logs/loss_curve.png`. `generate.py` loads those weights and
+prints a sample from each of the three generation strategies. To keep a
+permanent record of a run, redirect `train.py`'s output to a file under
+`training_logs/`, the same convention used for the milestone 6
+verification run:
+
+```
+python scripts/train.py > training_logs/my-run.txt
+```
 
 ## The math, briefly
 
@@ -421,13 +452,118 @@ four-symbol cycle and checks that greedy generation actually continues
 the learned pattern correctly, not just that it produces
 correctly-shaped output.
 
+**Milestone 8: training on real data** (`feature/train-on-real-data`)
+
+Chose the tiny Shakespeare corpus (`data/input.txt`, 1.1M characters,
+public domain, the same dataset used by Karpathy's char-rnn and nanoGPT
+for exactly this kind of from-scratch demonstration) as the real text
+corpus. Wrote `scripts/train.py` and `scripts/generate.py` as the first
+code in the project meant to be run directly rather than imported: the
+former builds a character-level dataset from a slice of the corpus,
+trains the stacked model, saves the trained weights, and plots a loss
+curve; the latter loads those weights and samples from all three
+generation strategies. Added `Model.save_weights` and `Model.load_weights`
+(a single `.npz` file, in the same parameter order `parameters()` already
+established) so the two scripts do not have to share a Python process.
+
+Trained on the first 150,000 characters (a CPU, pure NumPy
+implementation makes the full 1.1M characters impractically slow for
+this milestone's purpose) for 25 epochs. Real results, real generated
+text, and the loss curve are in the Results section below.
+
+## Results
+
+**Corpus.** `data/input.txt`, the tiny Shakespeare dataset: 1.1M
+characters, 65 unique characters after building the tokenizer's
+vocabulary from the full file. Training used the first 150,000
+characters, split into 2,343 non-overlapping windows of 64 characters
+each.
+
+**Model.** 2 transformer blocks, `d_model=64`, 4 attention heads,
+`d_ff=256`, trained for 25 epochs with Adam at a learning rate of
+`3e-3`, batch size 32.
+
+**Loss.** Fell from 3.3450 (epoch 0) to 1.4606 (epoch 24), well below
+the 4.1744 a uniform random guess over 65 characters would score.
+
+![Training loss curve](training_logs/loss_curve.png)
+
+**Generated text.** All three strategies below start from the prompt
+`ROMEO:` and generate 300 characters, using the weights saved by the
+run above (`training_logs/milestone-8-real-training.txt`).
+
+Greedy decoding, as expected for a model this size, falls into a
+repetitive loop:
+
+```
+ROMEO:
+I have shall here had the people, and the people,
+The his be the be the be the be the be the be the noble the people,
+The would the people, and the people, and the people,
+The would the people, the noble the people,
+```
+
+Temperature sampling (`T=0.8`) breaks the loop and produces varied,
+Shakespeare-shaped text, including character names in the play's own
+format:
+
+```
+ROMEO:
+I anot out the upon enought.
+
+First Servingman:
+What is thand the we our me;' light too tow trued.
+
+First Serven:
+To the will have theep, here is thid be such noture to hunds.
+
+VOLUMNIA:
+The news triben, such hield this, adve erep.
+
+CORIOLANUS:
+Our haxt nobling him, i's blown you, judas against
+```
+
+Top-k sampling (`k=10`, `T=0.8`) is similar, staying closer to
+plausible short words while still avoiding greedy's repetition:
+
+```
+ROMEO:
+I anot stranching o' the would both your of whence the nobe
+Before.
+
+MENENIUS:
+Therefore, yet; by you the wash
+The was nough the pirplings! much as tan this
+new suggert own with to bear, one thus true shield the
+their to being the polictives.
+```
+
+None of this is grammatical English. It does not need to be, to make
+the point: the model has clearly learned the surface structure of the
+training text (character names in capitals followed by a colon and a
+line break, the play's actual character names such as `VOLUMNIA`,
+`CORIOLANUS`, and `MENENIUS`, roughly English word lengths, plausible
+letter adjacency, blank lines between speeches) from 150,000 characters
+and 25 epochs on a pure NumPy, CPU-only implementation. A larger model,
+more of the corpus, and more epochs would close the gap toward
+coherent English; that tradeoff is a compute budget question, not a
+correctness question, and every component involved has already been
+gradient-checked against finite differences.
+
 ## Why from scratch
 
 Frameworks hide the exact mechanics of backpropagation through attention,
 layer normalization, and residual connections behind automatic
 differentiation. Implementing and gradient checking every piece by hand is
 the difference between having used a Transformer and understanding how one
-actually computes and learns.
+actually computes and learns. The generated text above is not
+impressive on its own; what it demonstrates is that a hand-written
+softmax Jacobian, a hand-derived layer norm backward, and a from-scratch
+Adam implementation, none of them borrowed from a framework, compose
+into a system that trains and actually learns from real data, the same
+end-to-end standard `java-deep-learning-from-scratch` set for a simpler
+architecture.
 
 ## License
 

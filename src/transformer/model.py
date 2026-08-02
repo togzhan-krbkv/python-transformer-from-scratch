@@ -79,3 +79,24 @@ class Model:
             params += block.parameters()
         params += self.output_proj.parameters()
         return params
+
+    def save_weights(self, path):
+        """Save every parameter to a single .npz file, in parameters() order.
+
+        Only the weight values are saved, not the architecture (d_model,
+        num_heads, and so on); loading requires constructing a Model with
+        the same architecture first.
+        """
+        arrays = {f"param_{i}": param for i, (param, _) in enumerate(self.parameters())}
+        np.savez(path, **arrays)
+
+    def load_weights(self, path):
+        """Load parameters saved by save_weights, in the same order.
+
+        Each parameter array is updated in place, the same convention
+        the optimizer uses, so every module that already holds a
+        reference to its weight keeps seeing the same object.
+        """
+        data = np.load(path)
+        for i, (param, _) in enumerate(self.parameters()):
+            param[:] = data[f"param_{i}"]
