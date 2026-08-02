@@ -18,7 +18,7 @@ tested and every backward pass numerically gradient-checked.
 
 ## Project status
 
-In progress. Milestone 2 of 8 complete: scaled dot-product attention.
+In progress. Milestone 3 of 8 complete: multi-head attention.
 
 ## Project structure
 
@@ -35,7 +35,8 @@ python-transformer-from-scratch/
 │       ├── tokenizer.py          Character-level tokenizer
 │       ├── embeddings.py         Token embeddings and sinusoidal positional encoding
 │       ├── attention.py          Scaled dot-product attention (forward, backward, causal mask)
-│       ├── multi_head_attention.py   (planned)
+│       ├── linear.py             Shared dense layer (forward, backward); not in the original file list, added because multi-head attention's four projections need it and feed-forward will too
+│       ├── multi_head_attention.py   Multi-head attention (forward, backward, causal mask)
 │       ├── layer_norm.py         (planned)
 │       ├── feed_forward.py       (planned)
 │       ├── transformer_block.py  (planned)
@@ -47,6 +48,8 @@ python-transformer-from-scratch/
 │   ├── test_tokenizer.py
 │   ├── test_embeddings.py
 │   ├── test_attention.py
+│   ├── test_linear.py
+│   ├── test_multi_head_attention.py
 │   ├── gradient_check_utils.py   Shared finite-difference gradient check helper
 │   └── (more test files added per milestone)
 ├── data/                         Text corpus, added at the training milestone
@@ -121,6 +124,34 @@ ordinary matrix calculus. All three input gradients (`dQ`, `dK`, `dV`)
 are checked numerically with finite differences, with and without the
 causal mask, before being trusted.
 
+**Multi-head attention.** Instead of running attention once on the full
+`d_model`-dimensional queries, keys, and values, the input is projected
+into `h` smaller sets (heads), each of dimension `d_head = d_model / h`,
+via learned matrices `W_Q`, `W_K`, `W_V`:
+
+```
+head_i = Attention(x W_Q_i, x W_K_i, x W_V_i)
+MultiHead(x) = Concat(head_1, ..., head_h) W_O
+```
+
+Each head can learn to attend to a different kind of relationship between
+positions (e.g. one head tracking nearby tokens, another tracking longer
+range dependencies) since each has its own projection weights. The
+per-head outputs are concatenated back to `d_model` and passed through a
+final output projection `W_O`.
+
+The four projections (`W_Q`, `W_K`, `W_V`, `W_O`) are a shared `Linear`
+building block (`y = x W + b`), reused rather than reimplemented, since
+the upcoming feed-forward network needs the same forward and backward
+mechanics. Splitting into heads and merging back is a pure reshape and
+transpose, so it carries no gradient of its own; the backward pass through
+it is just the same reshape and transpose applied to the incoming
+gradient before handing it to each projection's backward pass. Since the
+input `x` feeds three separate projections, `dx` is the sum of the three
+paths back through `W_Q`, `W_K`, and `W_V`, by the multivariate chain
+rule. Every projection's weight gradient, and the gradient with respect
+to the block's input, is checked numerically.
+
 ## Development history
 
 **Milestone 1: tokenizer and embeddings** (`feature/tokenizer-and-embeddings`)
@@ -148,6 +179,21 @@ and masked positions receiving exactly zero attention weight. Added a
 shared `gradient_check_utils.py` helper so later milestones (multi-head
 attention, layer norm, feed-forward) reuse the same finite-difference
 machinery instead of duplicating it.
+
+**Milestone 3: multi-head attention** (`feature/multi-head-attention`)
+
+Added a shared `Linear` layer (forward, backward, gradient-checked on its
+input, weight, and bias) as a building block not in the original file
+list, needed here for the four projections and again by the upcoming
+feed-forward network. Built `MultiHeadAttention`: splits queries, keys,
+and values into heads via reshape and transpose, runs the milestone 2
+attention independently per head, merges the heads back, and applies the
+output projection. Gradient-checked the full path: the input gradient and
+all four projection weight gradients (`W_Q`, `W_K`, `W_V`, `W_O`) against
+finite differences. Also tested that `d_model` not divisible by
+`num_heads` raises an error, and that causal masking holds through the
+full multi-head path by perturbing the last position's input and
+confirming every earlier position's output is unaffected.
 
 ## Why from scratch
 
