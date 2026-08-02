@@ -18,7 +18,7 @@ tested and every backward pass numerically gradient-checked.
 
 ## Project status
 
-In progress. Milestone 4 of 8 complete: layer normalization and feed-forward network.
+In progress. Milestone 5 of 8 complete: the full transformer block.
 
 ## Project structure
 
@@ -39,7 +39,7 @@ python-transformer-from-scratch/
 │       ├── multi_head_attention.py   Multi-head attention (forward, backward, causal mask)
 │       ├── layer_norm.py         Layer normalization (forward, backward)
 │       ├── feed_forward.py       Position-wise feed-forward network (forward, backward)
-│       ├── transformer_block.py  (planned)
+│       ├── transformer_block.py  Full decoder block: attention, residuals, layer norm, FFN
 │       ├── model.py              (planned)
 │       ├── optimizer.py          (planned)
 │       ├── trainer.py            (planned)
@@ -52,6 +52,7 @@ python-transformer-from-scratch/
 │   ├── test_multi_head_attention.py
 │   ├── test_layer_norm.py
 │   ├── test_feed_forward.py
+│   ├── test_transformer_block.py
 │   ├── gradient_check_utils.py   Shared finite-difference gradient check helper
 │   └── (more test files added per milestone)
 ├── data/                         Text corpus, added at the training milestone
@@ -194,6 +195,25 @@ back down. ReLU's backward pass is a boolean mask: the gradient passes
 through unchanged where the pre-activation was positive, and is zeroed
 where it was not.
 
+**Transformer block.** One decoder block wires the pieces above together
+with two residual connections, following the original paper's post-norm
+layout:
+
+```
+out1 = LayerNorm(x + MultiHeadAttention(x))
+out2 = LayerNorm(out1 + FeedForward(out1))
+```
+
+Each residual connection (the `x +` and `out1 +` terms) gives the
+gradient a direct path back to the block's input that skips the sublayer
+entirely. During backpropagation, a sum `y = a + b` sends the incoming
+gradient unchanged to both `a` and `b`, since each has a local derivative
+of 1; this is what keeps gradients from shrinking to nothing as more
+blocks are stacked, the same problem residual connections solve in deep
+CNNs. Backward through the block therefore has to sum two paths at each
+residual: the path straight through the identity, and the path back
+through the sublayer.
+
 ## Development history
 
 **Milestone 1: tokenizer and embeddings** (`feature/tokenizer-and-embeddings`)
@@ -250,6 +270,22 @@ perturbing one position's input leaves every other position's output
 unchanged). Both modules are now available for the next milestone, which
 wires multi-head attention, layer norm, and the feed-forward network
 together into a full transformer block with residual connections.
+
+**Milestone 5: the full transformer block** (`feature/transformer-block`)
+
+Assembled `TransformerBlock`, wiring multi-head attention, two residual
+connections, both layer norms, and the feed-forward network from the
+last two milestones into one decoder block, following the post-norm
+layout from the original paper. The interesting part of this milestone
+is not new math, it is the wiring: gradient-checking the block as a
+whole, not just its parts in isolation, to catch mistakes in how the
+pieces connect, since each sublayer already passed its own gradient
+check in an earlier milestone. Checked `dx` with and without a causal
+mask, and reached through the full wiring to gradient-check parameters
+several layers deep on both residual branches: the attention output
+projection, both feed-forward weight matrices, and both layer norms'
+`gamma`. Also kept the causal-masking functional test from milestone 3
+at the block level, confirming masking still holds after composition.
 
 ## Why from scratch
 
